@@ -1,57 +1,30 @@
-# RoamScope | Endpoint Wi-Fi Roaming & RF Diagnostics
+# RoamScope | Endpoint Wi-Fi roaming and RF diagnostics
 
 ## Purpose
-RoamScope is a lightweight Python-based client-side WLAN telemetry and roaming survey tool. It samples the **associated endpoint** to track SSID, BSSID, RSSI, noise (when available), SNR, channel, band, primary-channel frequency and PHY transmit rate (when available). It detects observed BSSID transitions and produces HTML and CSV reports.
 
-## When to use it
-Use RoamScope to investigate endpoint roaming patterns while walking between AP coverage areas, to correlate the endpoint's observations with controller/cloud telemetry (such as Mist), and to standardize evidence collection across locations. It is **not** a packet capture, predictive RF survey, or measurement of actual roaming interruption time.
+RoamScope is a free, open-source endpoint diagnostic project. The standalone v2 development candidate is designed to bundle its runtime and reporting dependencies, so an onsite technician can start from a desktop window rather than a Python environment. It is not yet a validated public v2 release.
 
-## Architecture
-- **macOS:** Python collector reads Wi-Fi data from a locally built Swift CoreWLAN helper via a loopback HTTP endpoint on `127.0.0.1:18763`. Location permission may be needed for SSID/BSSID. Keep the helper open.
-- **Windows:** Python collector uses Windows Wi-Fi telemetry; no Swift helper. Windows stationary collection passed a short single-AP check; AP-to-AP roaming remains pending.
-- **Outputs:** Local HTML report and timestamped CSVs; keep survey data out of source control.
+Use it to observe actual connected AP transitions while moving through coverage areas. Compare the endpoint's observations with infrastructure events using the same time zone and matching timestamps. Endpoint polling cannot determine every frame exchange or the true service interruption.
 
-## Technician quick workflow
-1. Use the relevant PDF in `docs/` to install approved Python and dependencies.
-2. Connect to the target Wi-Fi SSID and run `--doctor`; **do not** proceed without a real BSSID.
-3. Record survey start/end times and client Wi-Fi MAC, then walk a planned route.
-4. Run `--duration 0 --interval 2 --csv` for a manually ended survey (Ctrl+C) or choose a fixed duration.
-5. Review report, samples and roaming events; compare BSSID transitions with infrastructure telemetry in the **same time zone and time window**.
+## Technician procedure
 
-## macOS commands (from repository root)
-```sh
-python3 -m venv .venv
-source .venv/bin/activate
-python -m pip install -r requirements.txt
-cd RoamScopeHelper && bash ./build.sh && open ./RoamScopeWiFiHelper.app
-# In the helper: Request Location Access (if needed), Read Wi-Fi; leave it open.
-cd ..
-curl --noproxy '*' --max-time 5 http://127.0.0.1:18763/
-python roamscope.py --doctor
-python roamscope.py --duration 0 --interval 2 --csv
-```
+1. Select the appropriate prebuilt package from an approved release; verify its checksum.
+2. Extract and launch the executable or application bundle. No separate runtime installation is intended.
+3. Join the network; grant legitimate OS Location access when allowed. Confirm the live SSID and BSSID before starting.
+4. Enter name, interval, duration, optional neighbor interval and output directory.
+5. Start a stationary baseline, then a separate authorized multi-AP walk. Stop each survey or use a timer.
+6. Open the HTML and compare observed transitions, valid identity coverage and available signal measurements. Keep raw files local.
 
-## Windows PowerShell commands (from repository root)
-```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-netsh wlan show interfaces
-.\.venv\Scripts\python.exe roamscope.py --doctor
-.\.venv\Scripts\python.exe roamscope.py --duration 0 --interval 2 --csv
-```
+## Interpretation
 
-## Validation status (October 2026)
-- macOS pilot: working SSID/BSSID collection and nine observed BSSID transitions aligning closely with a nine-event Mist cluster (0–2 seconds in the compared displayed times). This supports endpoint roaming-event detection; it does not validate every RF field, per-event 802.11r negotiation, or outage duration.
-- Windows: short stationary check passed with 10/10 valid connected BSSID samples over approximately 18 seconds, using Native Wi-Fi. CSV/SQLite counts and generated HTML content checked. AP-to-AP roaming and browser display confirmation remain pending.
-- Neighbor scan export may be empty on macOS; do not infer neighbor AP quality from missing data.
-- Labels such as `sticky` and `fast` are RoamScope heuristics, **not** equivalent to Mist classifications or proof of 802.11r Fast Transition.
+- A roam = an observed change in connected BSSID between successive known samples on the same SSID/interface.
+- Unknown associations break continuity. Explicit disconnect/reconnect are separate association events.
+- Windows dBm is estimated from signal quality. macOS RSSI and noise are OS-reported; SNR is derived. Frequency is available when band/channel evidence is sufficient.
+- The same-SSID neighbor information provides context, not proof of why a client roamed. macOS cache results may be stale.
+- No 802.11r negotiation or exact roaming interruption measurement is claimed.
 
-## Troubleshooting
-- `python` not found: activate the virtual environment or call its Python executable directly.
-- macOS `--doctor` has no BSSID: verify helper is open, location permissions, and `curl` on port 18763.
-- Windows no BSSID: compare `netsh wlan show interfaces` and `--doctor`; check adapter/driver support.
-- Demo `HomeNet` values: generated by `--simulate`; never use simulation for real surveys.
-- Two-second polling detects observed changes, not precise roam start/end times.
+## Evidence and escalation
 
-## Privacy / publication
-Treat client MAC addresses, BSSIDs, SSIDs, survey reports, and internal AP names as potentially sensitive. Do not commit live survey exports, credentials, internal screenshots, or production configuration. Confirm organizational approval and intellectual-property ownership before publishing externally.
+Historical macOS source-edition pilot: nine BSSID transitions aligned with nine Mist events within approximately 0–2 seconds. Historical Windows stationary source-edition check: 10/10 valid BSSIDs; the AP-to-AP walk remains pending. Neither establishes standalone validation. See [VALIDATION.md](VALIDATION.md).
+
+When BSSID is unavailable, check OS Wi-Fi and Location permissions and use one connected Wi-Fi adapter. Do not use neighbor scans or client MACs as a replacement BSSID. Record the OS build and sanitized failure category, not SSID, BSSID, client MAC or site name. See [troubleshooting](docs/TROUBLESHOOTING.md).

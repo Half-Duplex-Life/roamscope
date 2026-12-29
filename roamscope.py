@@ -22,6 +22,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from roamscope import collectors, live as livemod, report as reportmod, store
 from roamscope import roam as roammod
+from roamscope.association import normalize, state
 from roamscope.util import ping_ms, short_bssid, freq_to_band
 
 
@@ -119,36 +120,7 @@ def rebuild_report(db_path, out_dir, no_open, ap_names=None):
         webbrowser.open("file://" + os.path.abspath(html))
 
 
-def export_csv(db_path, out_dir, base, ap_names=None):
-    """Dump samples/roams/scans tables to CSV (plus AP-name columns)."""
-    import sqlite3
-    ap_names = ap_names or {}
-    db = sqlite3.connect(db_path)
-    paths = []
-
-    def ap_name(bssid):
-        return ap_names.get((bssid or "").lower(), "")
-
-    for table, extra_cols in (("samples", ["ap_name"]),
-                              ("roams", ["from_ap_name", "to_ap_name"]),
-                              ("scans", ["ap_name"])):
-        cur = db.execute("SELECT * FROM %s ORDER BY id" % table)
-        cols = [d[0] for d in cur.description]
-        rows = cur.fetchall()
-        path = os.path.join(out_dir, "%s-%s.csv" % (base, table))
-        with open(path, "w", newline="", encoding="utf-8") as f:
-            w = csv.writer(f)
-            w.writerow(cols + extra_cols)
-            for row in rows:
-                d = dict(zip(cols, row))
-                if table == "roams":
-                    extra = [ap_name(d.get("from_bssid")), ap_name(d.get("to_bssid"))]
-                else:
-                    extra = [ap_name(d.get("bssid"))]
-                w.writerow(list(row) + extra)
-        paths.append(path)
-    db.close()
-    return paths
+from roamscope.exports import export_csv
 
 
 def main(argv=None):
@@ -188,8 +160,8 @@ def main(argv=None):
             if sample is not None:
                 break
         print()
-    if sample is None and backend.name != "simulate":
-        print("\nCouldn't read Wi-Fi state. Are you connected to Wi-Fi?")
+    if state(sample) != "connected" and backend.name != "simulate":
+        print("\nNo verified associated SSID/BSSID. A roaming survey cannot start.")
         print("Run `python roamscope.py --doctor` for a specific diagnosis.")
         print("Tip: run with --simulate to see a full demo without a Wi-Fi radio.")
         return 2
@@ -225,8 +197,15 @@ def main(argv=None):
             if sample is None:
                 misses += 1
                 if misses == 1:
-                    print(".. radio unreadable / disconnected, waiting ..")
+                    print(".. radio unreadable / association unknown, waiting ..")
+                gap = normalize(None, backend.name, loop_t0)
+                store.insert_sample(db, gap)
+                tracker.feed(gap, None)
+                n += 1
             else:
+                sample = normalize(sample, backend.name, loop_t0)
+                if sample["association_state"] != "connected":
+                    print(".. association %s; no roam inferred .." % sample["association_state"])
                 if misses:
                     print(".. radio readable again ..")
                     misses = 0

@@ -1,7 +1,10 @@
-# Private GitHub publication
+# Release workflow
 
-Use GitHub browser UI to create a private repository named roamscope with description: Endpoint-based Wi-Fi roaming and RF diagnostics tool for macOS and Windows.
+1. Review and approve the candidate diff against the identified main commit.
+2. Create development branch `v2-standalone` from main through the authorized GitHub workflow. Commit reviewed source and docs only. Preserve main and stable releases.
+3. Inspect all three native Actions runs. Fix and rerun failed jobs. Download and checksum candidate artifacts without creating a release.
+4. Validate all three packages on clean physical endpoints, following VALIDATION.md. Review signing/notarization/Authenticode, bundled license notices and organizational rights.
+5. Obtain explicit owner approval before merging, tagging v2.0.0 or publishing release assets. No automated release publication is configured.
+6. After release publication and verification, prepare LinkedIn follow-up for owner approval. Do not post automatically.
 
-Upload reviewed source and documentation at the root, preserving subfolders. Uploading a ZIP does not replace uploading the source tree. Browser uploads do not automatically apply .gitignore. Verify private visibility and inventory after committing.
-
-Exclude secrets, real captures, private identifiers, generated reports and compiled helpers. The MIT License is included, copyright (c) 2026 Param Chawla. The archive contains no ownership assignment or employer clearance; publication authorization does not establish legal title. Resolve applicable rights before wider distribution. Never make public without explicit permission.
+Keep actual captures, local reports, credentials, signing keys and corporate information out of any commit. The existing MIT license is unchanged.

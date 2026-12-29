@@ -89,7 +89,7 @@ def load_survey(path):
 # analysis
 # ----------------------------------------------------------------------------
 def analyze(s, weak=-70, bad=-80):
-    samples, roams = s["samples"], s["roams"]
+    samples, roams = s["samples"], [r for r in s["roams"] if r.get("reason") not in ("disconnect", "reconnect")]
     rssi_vals = [x["rssi"] for x in samples if x.get("rssi") is not None]
 
     # per-AP presence

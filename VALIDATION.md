@@ -1,54 +1,34 @@
-# RoamScope validation and Windows check
+# Validation and release gates
 
-## Validation status
+## Source-edition baseline and historical results
 
-On 20 October 2026, a Windows single-AP check recorded 10 samples over approximately 18 seconds. All 10 had a valid connected BSSID obtained using Native Wi-Fi, with one stable associated AP. RSSI, channel, frequency and transmit rate were recorded. CSV and SQLite counts agreed. The HTML contained an AP entry and embedded SVG charts. Zero observed transitions was expected; neighbor scanning was disabled. Raw identifiers and captures are excluded from this repository. Browser display confirmation remains pending.
+Retrieved main from GitHub, commit 9d5f39446c119b0683e0b37a4a179bd4e6719327. All 17 existing tests passed on the Linux development environment (Python 3.12.16, Matplotlib 3.10.8). These tests use simulated input/ABI structures; they do not interrogate a real Windows or Mac adapter.
 
-The reported macOS pilot detected nine BSSID transitions aligned with nine Mist events within approximately 0–2 seconds. Windows AP-to-AP roaming, per-roam 802.11r negotiation and actual interruption duration have not been validated; the latter two remain outside scope.
+Reported source-edition macOS pilot detected nine BSSID transitions aligning with nine Mist events within approximately 0–2 seconds in compared displayed timestamps. Raw captures excluded. A Windows stationary source-edition check recorded 10/10 valid associated BSSIDs in approximately 18 seconds using Native Wi-Fi; CSV/SQLite counts agreed and embedded charts were generated. Windows browser display confirmation and multi-AP roaming remained pending. Neither historical result validates the standalone application.
 
-## Run on this Windows computer
+## Candidate test matrix
 
-1. Extract this ZIP into a new folder. Keep the whole source hierarchy.
-2. With Python 3 installed, double-click Windows-Check.cmd. Or run `py -3 windows_check.py` in PowerShell from the extracted folder.
-3. The preflight must show a real connected BSSID. If it fails, the check stops and saves doctor.txt locally. Do not run elevated solely to bypass a failure; inspect the error and applicable Windows permissions.
-4. Leave the laptop connected to the home AP for five minutes. The check disables neighbor scanning and does not change Wi-Fi settings.
-5. Open the report.html path printed at completion. Verify the summary, RSSI graph, associated AP row, channel information when available, and unavailable-noise/SNR message. A stationary run should normally show one BSSID and zero observed transitions; it cannot validate roaming.
-6. Share only shareable-summary.json, plus whether the report displayed correctly. It excludes SSID, BSSID, AP names and local paths. Raw CSV, database, report and doctor output remain sensitive local files.
-
-If the launcher cannot find Python, install an approved Python 3 release or use the full path of your existing Python interpreter with windows_check.py. Matplotlib remains recommended for the original graphs; the report can now use built-in SVG charts without it.
-
-## Collection and reporting behavior
-
-- Read connected BSSID using the documented Native Wi-Fi current-connection query, with explicit ctypes layouts and buffer/handle cleanup.
-- Retain an English netsh fallback accepting both BSSID and AP BSSID. Do not guess localized keys, choose arbitrarily between connected adapters, or use scan/client MACs as association identity.
-- Supplement native fields from netsh only when associated BSSIDs match. Frequency stays unknown without reliable band evidence.
-- Fail Windows preflight when BSSID is missing instead of declaring capture ready from connected state alone.
-- Keep RSSI visible when BSSID is absent; identify AP/roaming coverage gaps and escape network names in HTML.
-- Add built-in SVG chart fallback if Matplotlib is not installed. Existing Matplotlib chart path remains available.
-- Preserve the macOS collector functions and Swift helper source unchanged.
-
-## Test matrix
-
-| Check | Result |
+| Gate | Status |
 | --- | --- |
-| Windows parser, Native Wi-Fi ABI conversion and fallback behavior | PASS: synthetic tests |
-| Invalid identifiers, adapter ambiguity and preflight rejection | PASS: synthetic tests |
-| Missing-BSSID, stationary, roaming and empty reports; HTML escaping | PASS: synthetic tests |
-| Automated tests | 17 passed |
-| macOS collector and Swift source compared with original | Unchanged |
-| Windows single-AP collection and export consistency | PASS: 10 samples, approximately 18 seconds |
-| HTML AP entry and embedded chart content | PASS: file inspection |
-| Browser display on the test laptop | Awaiting confirmation |
-| Windows multi-AP roaming | Pending |
-| Original affected corporate capture reproduction | Untested: captures unavailable |
-| Native macOS execution and Matplotlib rendering of this update | Untested |
+| Original unit/regression suite | 17/17 passes before changes |
+| Expanded Linux automated tests | 37/37 passes (17 original + 20 new); Linux synthetic native structures and survey samples only |
+| Native Windows x64 build, package smoke | Pending GitHub Actions execution |
+| Native macOS arm64 build, package smoke | Pending GitHub Actions execution |
+| Native macOS x86_64 build, package smoke | Pending GitHub Actions execution |
+| Clean Windows endpoint launch, stationary and multi-AP walk | Pending |
+| Clean Apple Silicon endpoint launch, helper permission and multi-AP walk | Pending |
+| Clean Intel endpoint launch, helper permission and multi-AP walk | Pending |
+| Signing/notarization, distribution notices and owner release approval | Pending |
 
-Run `python -m unittest discover -s tests -v` from the source folder.
+## Physical endpoint acceptance protocol (each architecture)
 
-## API references
+Use an authorized endpoint without Python/dev tools installed. Verify package checksum and OS security approval. Record only platform, architecture, OS version, package hash and sanitized aggregate results.
 
-- [WlanQueryInterface](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/nf-wlanapi-wlanqueryinterface)
-- [WLAN_ASSOCIATION_ATTRIBUTES](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_association_attributes)
-- [WLAN_CONNECTION_ATTRIBUTES](https://learn.microsoft.com/en-us/windows/win32/api/wlanapi/ns-wlanapi-wlan_connection_attributes)
+1. Launch without installing prerequisites. Confirm permissions are requested normally and helper startup/close succeeds on macOS. Denied permission must block a real survey.
+2. Verify actual associated SSID and full BSSID against the endpoint OS or approved infrastructure evidence. Verify automatic adapter detection; multiple connected adapters must not introduce guessed identity.
+3. Perform a short stationary survey, check sample counts, available RF telemetry, stable BSSID and zero true roams. Check all five output files.
+4. On an approved same-SSID multi-AP walk, compare observed connected-BSSID transitions and displayed timestamps with infrastructure records. Record counts/offset range and valid identity coverage, not private identifiers. Try missing/denied telemetry and disconnect/reconnect.
+5. Test manual stop, timed end, repeated surveys, opening report/folder, close during active survey and ordinary app exit. Confirm no orphaned managed helper.
+6. Validate a clean endpoint on all three build architectures. Record failures; fix and retest. Confirm GUI rendering and file opening without dependencies.
 
-Licensed under the [MIT License](LICENSE), copyright (c) 2026 Param Chawla. No real network captures or identifiers are included.
+Per-roam 802.11r negotiation and actual roaming interruption duration remain explicitly out of scope.
