@@ -75,7 +75,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, CLLocationManagerDeleg
         let status = manager.authorizationStatus
         let interfaces = CWWiFiClient.shared().interfaces() ?? []
         let associated = interfaces.filter { !($0.bssid() ?? "").isEmpty }
-        let authorized = status == .authorizedAlways || status == .authorizedWhenInUse
+        let authorized = status == .authorizedAlways
         let iface = associated.count == 1 ? associated.first : nil
         let ssid = iface?.ssid() ?? ""
         let bssid = iface?.bssid() ?? ""
