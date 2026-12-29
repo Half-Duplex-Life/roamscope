@@ -1,5 +1,10 @@
 # RoamScope
 
+> **Windows standalone preview is now available:** [Download RoamScope for Windows x64](https://github.com/Half-Duplex-Life/roamscope/releases/tag/v2.0.0-preview.1). Extract the ZIP and open `RoamScope.exe`; no separate Python setup is required. This Windows-only preview passed a short stationary endpoint check. Multi-AP roaming, clean endpoints without Python and macOS standalone packages remain pending. The executable is unsigned; follow the release notes and your security policy.
+
+The instructions below describe the earlier source edition. Use the release page and included user guide for the standalone application.
+
+
 See [validation results and Windows check](VALIDATION.md). Reports include a built-in SVG fallback when Matplotlib is unavailable.
 
 Endpoint-based Wi-Fi roaming and RF diagnostics tool for macOS and Windows.
