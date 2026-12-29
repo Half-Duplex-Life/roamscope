@@ -1,5 +1,6 @@
 """Synthetic desktop lifecycle, association safety and resource tests."""
 import ctypes
+from contextlib import closing
 from pathlib import Path
 import queue
 import sqlite3
@@ -113,7 +114,7 @@ class LifecycleTests(unittest.TestCase):
         self.assertEqual(result["gaps"], 1)
         for f in ("report.html", "survey.sqlite", "survey-samples.csv", "survey-roams.csv", "survey-scans.csv"):
             self.assertGreater((result["folder"] / f).stat().st_size, 0)
-        with sqlite3.connect(result["database"]) as db:
+        with closing(sqlite3.connect(result["database"])) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM samples").fetchone()[0], 4)
             self.assertEqual(db.execute("SELECT COUNT(*) FROM roams").fetchone()[0], 1)
             self.assertEqual(db.execute("SELECT rx_mbps FROM samples LIMIT 1").fetchone()[0], 200)
@@ -212,7 +213,7 @@ class NativeCompatibilityTests(unittest.TestCase):
         self.assertEqual(freq_to_band(5955), "6 GHz")
         self.assertEqual(channel_to_freq_mhz(2, "6"), 5935)
         self.assertEqual(helper_path("/Applications/RoamScope.app/Contents/MacOS/RoamScope", frozen=True),
-                         Path("/Applications/RoamScope.app/Contents/Helpers/RoamScopeWiFiHelper.app"))
+                         Path("/Applications/RoamScope.app/Contents/Helpers/RoamScopeWiFiHelper.app").resolve())
         self.assertEqual(helper_path(source_root="/source", frozen=False),
                          Path("/source/RoamScopeHelper/RoamScopeWiFiHelper.app"))
         self.assertEqual(state(parse_payload({"association_state": "unknown", "bssid": A})), "unknown")
