@@ -23,6 +23,7 @@ import subprocess
 import sys
 import time
 
+from .association import valid_bssid
 from .util import run, channel_to_freq_mhz, freq_to_channel, freq_to_band
 
 MAC_RE = re.compile(r"([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}")
@@ -46,6 +47,10 @@ def _base(platform, ts=None):
         "phy": None,
         "ping_ms": None,
         "platform": platform,
+        "rx_mbps": None,
+        "interface": None,
+        "interface_label": None,
+        "rssi_source": None,
     }
 
 
@@ -89,6 +94,9 @@ def parse_windows_interfaces(out):
     block = connected[0]
     s = _base("windows")
     s["ssid"] = block.get("ssid") or None
+    s["interface"] = "netsh " + (block.get("name") or "?")
+    s["interface_label"] = block.get("name")
+    s["rssi_source"] = "estimated quality"
     s["bssid"] = valid_windows_bssid(block.get("ap bssid")) or valid_windows_bssid(block.get("bssid"))
     m = re.fullmatch(r"(\d+)\s*%?", block.get("signal", ""))
     if m and 0 <= int(m.group(1)) <= 100:
@@ -104,6 +112,9 @@ def parse_windows_interfaces(out):
     rate = block.get("transmit rate (mbps)", "").replace(",", ".")
     if re.fullmatch(r"\d+(?:\.\d+)?", rate):
         s["tx_mbps"] = float(rate)
+    rate = block.get("receive rate (mbps)", "").replace(",", ".")
+    if re.fullmatch(r"\d+(?:\.\d+)?", rate):
+        s["rx_mbps"] = float(rate)
     return s
 
 
@@ -123,7 +134,8 @@ def collect_windows():
         s.update(fields)
         # Supplement only when netsh identifies the SAME associated BSSID.
         fallback = parse_windows_interfaces(run(["netsh", "wlan", "show", "interfaces"], timeout=10))
-        if fallback and fallback.get("bssid") == s["bssid"]:
+        if (fallback and fallback.get("bssid") == s["bssid"]
+                and (s.get("channel") is None or fallback.get("channel") == s["channel"])):
             for key in ("channel", "freq_mhz", "phy"):
                 if fallback.get(key) is not None:
                     s[key] = fallback[key]
@@ -131,6 +143,10 @@ def collect_windows():
         return s, None
     if "Multiple connected" in status:
         return None, None
+    if status == "Wi-Fi interfaces disconnected.":
+        s = _base("windows")
+        s["association_state"] = "disconnected"
+        return s, None
     s = parse_windows_interfaces(run(["netsh", "wlan", "show", "interfaces"], timeout=10))
     _WINDOWS_DIAGNOSTIC += "; netsh fallback" if s else "; no usable netsh connection"
     return s, None
@@ -163,10 +179,10 @@ def scan_windows():
                     cur["rssi"] = _pct_to_dbm(int(mm.group(1)))
             elif k == "channel" and v.isdigit():
                 cur["channel"] = int(v)
-                cur["freq_mhz"] = channel_to_freq_mhz(int(v))
+                cur["freq_mhz"] = None
     if cur:
         neighbors.append(cur)
-    return [n for n in neighbors if n["bssid"]]
+    return [n for n in neighbors if valid_bssid(n["bssid"])]
 
 
 # ------------------------------------------------------------------ macOS ----
@@ -197,7 +213,7 @@ def _collect_macos_airport():
     bare = re.sub(r"[^0-9a-f]", "", (bssid or "").lower())
     if not bare or bare == "0" * 12:  # covers 0:0:0:0:0:0 and 00:...:00
         return None
-    s["bssid"] = _norm_bssid(bssid)
+    s["bssid"] = valid_bssid(bssid)
     s["ssid"] = kv.get("SSID") or None
     try:
         s["rssi"] = float(kv["agrCtlRSSI"])
@@ -233,7 +249,7 @@ def _collect_macos_sysprof():
     sec = out.split("Current Network Information:", 1)[1]
     mb = re.search(r"BSSID:\s*([0-9a-fA-F:]{17})", sec)
     if mb:
-        s["bssid"] = _norm_bssid(mb.group(1))
+        s["bssid"] = valid_bssid(mb.group(1))
     # Recent macOS releases may omit BSSID even when Wi-Fi is associated.
     # Keep RF samples; do not invent a BSSID or infer a roam.
     mssid = re.search(r"^\s{2,12}([^\s:][^:\n]*):\s*$", sec, re.M)
@@ -264,11 +280,14 @@ def _collect_macos_helper():
     try:
         with urllib.request.urlopen('http://127.0.0.1:18763/', timeout=1.5) as response:
             data = json.loads(response.read(4096))
-        if not isinstance(data, dict) or not MAC_RE.fullmatch(data.get('bssid') or ''):
+        if (not isinstance(data, dict) or data.get("authorized") is False
+                or not valid_bssid(data.get("bssid"))):
             return None
         s = _base('macos')
         s['ssid'] = data.get('ssid') or None
-        s['bssid'] = _norm_bssid(data['bssid'])
+        s['bssid'] = valid_bssid(data['bssid'])
+        s['interface'] = data.get('interface')
+        s['rssi_source'] = 'reported dBm'
         for key in ('rssi', 'noise', 'tx_mbps'):
             s[key] = float(data[key]) if data.get(key) is not None else None
         ch = int(data.get('channel') or 0)
@@ -282,7 +301,7 @@ def _collect_macos_helper():
             s['channel'] = ch
             # Legacy helper provides no band hint. Only resolve unambiguous
             # channels, leaving 1-14 unknown rather than mislabeling 6 GHz.
-            if band_hint or ch >= 15:
+            if band_hint:
                 s['freq_mhz'] = channel_to_freq_mhz(ch, band_hint)
         width_text = str(data.get('channel_width') or '').lower()
         import re as _re
@@ -459,7 +478,7 @@ def scan_termux():
             "channel": freq_to_channel(f),
             "freq_mhz": f,
         })
-    return [n for n in neighbors if n["bssid"]]
+    return [n for n in neighbors if valid_bssid(n["bssid"])]
 
 
 # --------------------------------------------------------------- Simulate ----
@@ -554,7 +573,7 @@ def get_backend(name="auto"):
         else:
             name = "linux"
     table = {
-        "windows": (collect_windows, scan_windows, "Windows via netsh (signal % -> approx dBm; no noise floor)"),
+        "windows": (collect_windows, scan_windows, "Windows Native Wi-Fi (netsh fallback; estimated RSSI, no noise floor)"),
         "macos": (collect_macos, scan_macos,
                   "macOS via airport -I, system_profiler fallback (true dBm RSSI + noise floor)"),
         "linux": (collect_linux, scan_linux, "Linux via iw (true dBm RSSI; noise via survey dump)"),
@@ -585,7 +604,7 @@ def diagnose_macos():
     helper_sample = _collect_macos_helper()
     sample, _ = collect_macos()
     if sample is not None:
-        return True, [
+        return bool(valid_bssid(sample.get("bssid")) and sample.get("ssid")), [
             "Wi-Fi source: %s" % ("authorized local helper" if helper_sample is not None else "macOS fallback (helper did not supply BSSID)"),
             "Channel: %s; RSSI: %s dBm; BSSID: %s" % (
                 sample.get("channel"), sample.get("rssi"),

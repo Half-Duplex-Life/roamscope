@@ -17,7 +17,13 @@ CREATE TABLE IF NOT EXISTS samples (
     tx_mbps REAL,
     phy TEXT,
     ping_ms REAL,
-    platform TEXT
+    platform TEXT,
+    association_state TEXT,
+    interface TEXT,
+    interface_label TEXT,
+    rx_mbps REAL,
+    rssi_source TEXT,
+    diagnostic TEXT
 );
 CREATE TABLE IF NOT EXISTS roams (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -61,6 +67,14 @@ def open_db(path):
     db = sqlite3.connect(path)
     db.row_factory = sqlite3.Row
     db.executescript(SCHEMA)
+    # Upgrade old survey DBs when opening them; never discard historic data.
+    existing = {row["name"] for row in db.execute("PRAGMA table_info(samples)")}
+    for key, typ in (("association_state", "TEXT"), ("interface", "TEXT"),
+                     ("interface_label", "TEXT"), ("rx_mbps", "REAL"),
+                     ("rssi_source", "TEXT"), ("diagnostic", "TEXT")):
+        if key not in existing:
+            db.execute(f"ALTER TABLE samples ADD COLUMN {key} {typ}")
+    db.commit()
     return db
 
 
@@ -78,12 +92,15 @@ def insert_sample(db, s):
     db.execute(
         """INSERT INTO samples
            (ts_epoch, ts, ssid, bssid, rssi, noise, channel, width_mhz,
-            freq_mhz, tx_mbps, phy, ping_ms, platform)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            freq_mhz, tx_mbps, phy, ping_ms, platform, association_state, interface,
+            interface_label, rx_mbps, rssi_source, diagnostic)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (s.get("ts_epoch"), ts_str(s.get("ts_epoch", 0)), s.get("ssid"),
          s.get("bssid"), s.get("rssi"), s.get("noise"), s.get("channel"),
          s.get("width_mhz"), s.get("freq_mhz"), s.get("tx_mbps"),
-         s.get("phy"), s.get("ping_ms"), s.get("platform")),
+         s.get("phy"), s.get("ping_ms"), s.get("platform"), s.get("association_state"),
+         s.get("interface"), s.get("interface_label"), s.get("rx_mbps"),
+         s.get("rssi_source"), s.get("diagnostic")),
     )
     db.commit()
 

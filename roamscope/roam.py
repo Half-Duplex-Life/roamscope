@@ -8,12 +8,17 @@ strongest same-SSID neighbor visible at roam time, and a rough reason tag:
 """
 
 
+from .association import state, valid_bssid
+
+
 class RoamTracker:
     def __init__(self):
         self.bssid = None
         self.ssid = None
         self.since = None      # epoch when we joined the current BSSID
         self.last_rssi = None
+        self.interface = None
+        self.previous_state = "unknown"
 
     def _event(self, ts, ssid, frm, to, r_before, r_after, dwell, neighbors, reason):
         best_b, best_r = None, None
@@ -44,41 +49,37 @@ class RoamTracker:
         }
 
     def feed(self, sample, neighbors):
-        """Feed one sample. Returns a roam-event dict, or None."""
-        b = sample.get("bssid")
-        ssid = sample.get("ssid")
-        ts = sample.get("ts_epoch")
-        rssi = sample.get("rssi")
+        """Only consecutive known associations on the same interface/SSID roam."""
+        current = state(sample)
+        b = valid_bssid(sample.get("bssid")) if sample else None
+        ssid = sample.get("ssid") if sample else None
+        ts = sample.get("ts_epoch") if sample else None
+        rssi = sample.get("rssi") if sample else None
+        interface = sample.get("interface") if sample else None
         event = None
-
-        if self.bssid is None and b is not None:
-            if self.since is not None:
-                # we had disconnected earlier -> this is a reconnect
-                event = self._event(ts, ssid, None, b, None, rssi, 0,
+        if current == "unknown":
+            self.bssid = self.ssid = self.since = self.last_rssi = self.interface = None
+        elif current == "disconnected":
+            if self.previous_state == "connected" and self.bssid:
+                event = self._event(ts, self.ssid, self.bssid, None,
+                                    self.last_rssi, None, max(0, ts - self.since),
+                                    neighbors, "disconnect")
+            self.bssid = self.ssid = self.since = self.last_rssi = self.interface = None
+        else:
+            if self.previous_state == "disconnected":
+                event = self._event(ts, ssid, None, b, None, rssi, None,
                                     neighbors, "reconnect")
-            self.bssid, self.ssid, self.since = b, ssid, ts
-        elif b is None and self.bssid is not None:
-            dwell = ts - (self.since or ts)
-            event = self._event(ts, self.ssid, self.bssid, None,
-                                self.last_rssi, None, dwell,
-                                neighbors, "disconnect")
-            self.bssid, self.ssid, self.since = None, None, None
-        elif (b is not None and self.bssid is not None and b != self.bssid
-                and (ssid or "") == (self.ssid or "")):
-            dwell = ts - (self.since or ts)
-            before = self.last_rssi
-            if before is not None and before < -70:
-                reason = "sticky"
-            elif dwell < 20:
-                reason = "fast"
-            else:
-                reason = "normal"
-            event = self._event(ts, ssid, self.bssid, b, before, rssi,
-                                dwell, neighbors, reason)
-            self.bssid, self.ssid, self.since = b, ssid, ts
-        elif b is not None and b != self.bssid:
-            # SSID changed (or first sample): adopt quietly, no roam counted
-            self.bssid, self.ssid, self.since = b, ssid, ts
-
-        self.last_rssi = rssi
+            elif (self.previous_state == "connected" and self.ssid == ssid
+                  and self.interface == interface and self.bssid != b):
+                dwell = max(0, ts - self.since)
+                before = self.last_rssi
+                reason = "sticky" if before is not None and before < -70 else (
+                    "fast" if dwell < 20 else "normal")
+                event = self._event(ts, ssid, self.bssid, b, before, rssi,
+                                    dwell, neighbors, reason)
+            if (self.previous_state != "connected" or self.bssid != b
+                    or self.ssid != ssid or self.interface != interface):
+                self.since = ts
+            self.bssid, self.ssid, self.interface, self.last_rssi = b, ssid, interface, rssi
+        self.previous_state = current
         return event

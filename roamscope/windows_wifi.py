@@ -43,7 +43,8 @@ def decode_connection(conn):
     return dict(ssid=bytes(a.ssid.data[:a.ssid.length]).decode('utf-8', 'replace'),
                 bssid=':'.join('%02x' % x for x in mac),
                 rssi=round(a.quality / 2 - 100, 1), noise=None,
-                tx_mbps=a.tx / 1000.0, phy='DOT11_PHY_TYPE %d' % a.phy)
+                tx_mbps=a.tx / 1000.0, rx_mbps=a.rx / 1000.0,
+                rssi_source='estimated quality', phy='DOT11_PHY_TYPE %d' % a.phy)
 
 
 def query_current():
@@ -72,9 +73,10 @@ def query_current():
         count = C.cast(listing, C.POINTER(D))[0]
         if count > 64:
             return None, 'Unexpected Wi-Fi interface count.'
-        found, errors = [], []
+        found, errors, states = [], [], []
         for i in range(count):
             iface = Interface.from_address(listing.value + 8 + i * C.sizeof(Interface))
+            states.append(iface.state)
             if iface.state != 1:
                 continue
             size, data = D(), P()
@@ -89,6 +91,8 @@ def query_current():
                     continue
                 fields = decode_connection(C.cast(data, C.POINTER(Connection)).contents)
                 if fields:
+                    fields["interface"] = "Native Wi-Fi " + bytes(iface.guid).hex()
+                    fields["interface_label"] = bytes(iface.description).decode("utf-16-le", "replace").split("\0", 1)[0]
                     # Channel is queried on the SAME GUID; no cross-adapter merge.
                     ch_size, ch_data = D(), P()
                     ch_code = dll.WlanQueryInterface(handle, C.byref(iface.guid), 8, None,
@@ -105,11 +109,15 @@ def query_current():
             finally:
                 if data:
                     dll.WlanFreeMemory(data)
+        if states.count(1) > 1:
+            return None, 'Multiple connected Wi-Fi adapters; use one adapter for this survey.'
         if len(found) == 1 and not errors:
             return found[0], 'Native Wi-Fi current connection'
-        if len(found) > 1:
-            return None, 'Multiple connected Wi-Fi adapters; use one adapter for this survey.'
-        return None, '; '.join(errors) or 'No connected Wi-Fi interface.'
+        if errors:
+            return None, '; '.join(errors)
+        if states and all(st == 4 for st in states):
+            return None, 'Wi-Fi interfaces disconnected.'
+        return None, 'No readable connected Wi-Fi interface.' 
     finally:
         if listing:
             dll.WlanFreeMemory(listing)

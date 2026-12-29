@@ -4,6 +4,7 @@ from datetime import datetime
 
 from html import escape
 from . import store
+from .association import state
 try:
     from . import graphs
     CHART_MIME = "image/png"
@@ -22,7 +23,8 @@ def compute_stats(db, ap_names=None):
     scans = store.fetch_scans(db)
     stats = {
         "n_samples": len(samples),
-        "n_roams": len(roams),
+        "n_roams": sum(r["reason"] not in ("disconnect", "reconnect") for r in roams),
+        "n_association_events": len(roams),
         "n_scans": len(scans),
         "platform": store.get_meta(db, "platform", "?"),
         "started": store.get_meta(db, "started", "?"),
@@ -34,18 +36,18 @@ def compute_stats(db, ap_names=None):
             "span_s": round(span, 1),
             "avg_rssi": round(sum(rssis) / len(rssis), 1) if rssis else None,
             "min_rssi": round(min(rssis), 1) if rssis else None,
-            "roams_per_hour": round(len(roams) / (span / 3600), 1) if span > 0 else 0,
+            "roams_per_hour": round(stats["n_roams"] / (span / 3600), 1) if span > 0 else 0,
         })
     completed = [r for r in roams if r["rssi_delta"] is not None]
     if completed:
         stats["avg_improvement_db"] = round(sum(r["rssi_delta"] for r in completed) / len(completed), 1)
         stats["sticky_roams"] = sum(1 for r in roams if r["reason"] == "sticky")
-        dwells = [r["dwell_prev_s"] for r in roams if r["dwell_prev_s"]]
+        dwells = [r["dwell_prev_s"] for r in completed if r["dwell_prev_s"]]
         stats["avg_dwell_s"] = round(sum(dwells) / len(dwells), 1) if dwells else None
     # per-AP summary
     by_ap = {}
     for s in samples:
-        if not s["bssid"]:
+        if state(s) != "connected":
             continue
         a = by_ap.setdefault(s["bssid"], {"n": 0, "rssis": [], "ssid": s["ssid"],
                                           "channel": s["channel"], "freq": s["freq_mhz"]})
@@ -66,6 +68,7 @@ def compute_stats(db, ap_names=None):
             "freq_mhz": a["freq"],
         })
     stats["ap_rows"] = ap_rows
+    stats["scan_source"] = store.get_meta(db, "scan_source", "backend scan output")
     return stats, samples, roams
 
 
@@ -110,24 +113,24 @@ def build_report(db_path, out_html, ap_names=None):
         return safe(ap_names.get(bssid.lower(), bssid))
 
     imgs = {
-        "rssi": graphs.rssi_plot(samples, roams, ap_names),
-        "snr": graphs.snr_plot(samples, roams, ap_names),
+        "rssi": graphs.rssi_plot(samples, [r for r in roams if r["reason"] not in ("disconnect", "reconnect")], ap_names),
+        "snr": graphs.snr_plot(samples, [r for r in roams if r["reason"] not in ("disconnect", "reconnect")], ap_names),
         "delta": graphs.roam_delta_plot(roams),
-        "neighbor": graphs.neighbor_plot(roams),
+        "neighbor": graphs.neighbor_plot([r for r in roams if r["reason"] not in ("disconnect", "reconnect")]),
         "dwell": graphs.dwell_plot(samples, ap_names),
     }
 
-    valid_bssid = sum(bool(s.get("bssid")) for s in samples)
+    valid_bssid = sum(state(s) == "connected" for s in samples)
     identity_note = ""
     if valid_bssid < len(samples):
-        identity_note = ('<div class="note">Connected BSSID available in %d of %d samples. '
+        identity_note = ('<div class="note">Connected SSID/BSSID available in %d of %d samples. '
                          'Roaming and AP dwell are unavailable or incomplete during identity gaps; '
                          'zero observed events does not establish zero actual roams. '
                          'Channel changes alone are not roaming evidence.</div>' % (valid_bssid, len(samples)))
     cards = [
         ("Samples", stats["n_samples"]),
-        ("Observed transitions", stats["n_roams"] if valid_bssid else "Unavailable"),
-        ("Transitions/hour", stats.get("roams_per_hour", "—") if valid_bssid else "Unavailable"),
+        ("Observed roams", stats["n_roams"] if valid_bssid else "Unavailable"),
+        ("Roams/hour", stats.get("roams_per_hour", "—") if valid_bssid else "Unavailable"),
         ("Avg RSSI", _fmt(stats.get("avg_rssi"), " dBm")),
         ("Worst RSSI", _fmt(stats.get("min_rssi"), " dBm")),
         ("Avg improvement", _fmt(stats.get("avg_improvement_db"), " dB")),
@@ -171,6 +174,12 @@ def build_report(db_path, out_html, ap_names=None):
                          'Windows exposes no noise floor to apps, so the SNR chart is unavailable on this backend.</div>')
 
     platform_note += identity_note
+    platform_note += '<div class="note">Neighbor source: %s. A cached or periodically scanned neighbor is not contemporaneous proof of AP selection or cause.</div>' % safe(stats["scan_source"])
+    platform_note += ('<div class="note">Event timestamps are sampled observations; dwell is approximate. '
+                      'Unknown association gaps break roam continuity. Disconnect and reconnect events '
+                      'are recorded separately and excluded from the roam count. '
+                      'Reason tags are heuristics, not proof of cause or 802.11r. '
+                      'Actual interruption duration is not measured. Blank fields are unavailable.</div>')
     if CHART_MIME == "image/svg+xml":
         platform_note += '<div class="note">Using built-in SVG charts; install Matplotlib for the original detailed charts.</div>'
     html = """<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -183,9 +192,9 @@ def build_report(db_path, out_html, ap_names=None):
 <h2>RSSI over time</h2><img src="data:image/png;base64,%s">
 <h2>Signal-to-noise ratio</h2><img src="data:image/png;base64,%s">
 <h2>Signal change per roam</h2><img src="data:image/png;base64,%s">
-<h2>Why did it roam?</h2><img src="data:image/png;base64,%s">
+<h2>Roam context (heuristic)</h2><img src="data:image/png;base64,%s">
 <h2>Dwell time per access point</h2><img src="data:image/png;base64,%s">
-<h2>Roam events</h2>
+<h2>Association events</h2>
 <table><tr><th>#</th><th>Time</th><th>SSID</th><th>From &rarr; to</th><th>RSSI</th>
 <th>Change</th><th>Dwell before</th><th>Reason</th><th>Best neighbor at roam</th></tr>%s</table>
 <h2>Access points seen</h2>

@@ -7,7 +7,8 @@ import sys
 def run(cmd, timeout=12):
     """Run a command, return stdout ('' on any failure). Never raises."""
     try:
-        p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
+        p = subprocess.run(cmd, capture_output=True, text=True, errors="replace", timeout=timeout,
+                           creationflags=subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0)
         return p.stdout or ""
     except Exception:
         return ""
@@ -22,7 +23,11 @@ def channel_to_freq_mhz(channel, band=None):
     except (TypeError, ValueError):
         return None
     if band == "6":
-        return 5950 + 5 * ch
+        return 5935 if ch == 2 else 5950 + 5 * ch if 1 <= ch <= 233 else None
+    if band == "5":
+        return 5000 + 5 * ch if 15 <= ch <= 177 else None
+    if band == "2.4" and not 1 <= ch <= 14:
+        return None
     if 1 <= ch <= 14:
         return 2484 if ch == 14 else 2407 + 5 * ch
     if 15 <= ch <= 165:
@@ -44,6 +49,8 @@ def freq_to_channel(freq_mhz):
         return 14 if f == 2484 else (f - 2407) // 5
     if 5000 <= f <= 5895:
         return (f - 5000) // 5
+    if f == 5935:
+        return 2
     if 5955 <= f <= 7115:
         return (f - 5950) // 5
     return None
@@ -54,7 +61,7 @@ def freq_to_band(freq_mhz):
         return None
     if freq_mhz < 3000:
         return "2.4 GHz"
-    if freq_mhz < 6000:
+    if freq_mhz < 5925:
         return "5 GHz"
     return "6 GHz"
 

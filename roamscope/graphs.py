@@ -3,6 +3,8 @@ import base64
 import io
 from datetime import datetime
 
+from .association import state
+
 import matplotlib
 
 matplotlib.use("Agg")
@@ -55,7 +57,7 @@ def rssi_plot(samples, roams, ap_names=None):
     fig, ax = plt.subplots(figsize=(11, 4.2))
     for i, (bssid, p) in enumerate(sorted(by_bssid.items())):
         ax.plot([_dt(x["ts_epoch"]) for x in p], [x["rssi"] for x in p],
-                label=_label(bssid, ap_names), color=COLORS[i % len(COLORS)], lw=1.6)
+                label=_label(bssid, ap_names), color=COLORS[i % len(COLORS)], lw=0, marker=".", markersize=4)
     _roam_vlines(ax, roams)
     ax.set_ylabel("RSSI (dBm)")
     ax.set_title("RSSI over time  (red dashed = roam)")
@@ -79,7 +81,7 @@ def snr_plot(samples, roams, ap_names=None):
     for i, (bssid, p) in enumerate(sorted(by_bssid.items())):
         ax.plot([_dt(x["ts_epoch"]) for x in p],
                 [x["rssi"] - x["noise"] for x in p],
-                label=_label(bssid, ap_names), color=COLORS[i % len(COLORS)], lw=1.6)
+                label=_label(bssid, ap_names), color=COLORS[i % len(COLORS)], lw=0, marker=".", markersize=4)
     _roam_vlines(ax, roams)
     ax.set_ylabel("SNR (dB)")
     ax.set_title("Signal-to-noise ratio over time")
@@ -119,13 +121,13 @@ def roam_delta_plot(roams):
 
 def dwell_plot(samples, ap_names=None):
     """Total time spent on each BSSID."""
-    pts = sorted([s for s in samples if s["bssid"]],
+    pts = sorted(samples,
                  key=lambda s: s["ts_epoch"])
     if len(pts) < 2:
         return _empty("Dwell time per AP")
     dwell = {}
     for a, b in zip(pts, pts[1:]):
-        if a["bssid"] == b["bssid"]:
+        if state(a) == state(b) == "connected" and a["bssid"] == b["bssid"] and a.get("interface") == b.get("interface") and a.get("ssid") == b.get("ssid"):
             dwell[a["bssid"]] = dwell.get(a["bssid"], 0) + (b["ts_epoch"] - a["ts_epoch"])
     if not dwell:
         return _empty("Dwell time per AP")
@@ -145,7 +147,7 @@ def neighbor_plot(roams):
     """At each roam: RSSI of AP left, AP joined, and strongest neighbor seen."""
     rs = [r for r in roams if r["rssi_before"] is not None]
     if not rs:
-        return _empty("Why did it roam?", "no roam data yet")
+        return _empty("Roam context", "no roam data yet")
     fig, ax = plt.subplots(figsize=(11, 3.6))
     x = range(len(rs))
     w = 0.25

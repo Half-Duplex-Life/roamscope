@@ -4,6 +4,7 @@ SVG is embedded as a data URL in the same self-contained HTML report.
 """
 import base64
 from html import escape
+from .association import state
 
 
 def _svg(title, body):
@@ -26,7 +27,6 @@ def _line(title, samples, value):
     lo, hi = min(v for _, v in pts) - 2, max(v for _, v in pts) + 2
     coords = [(65 + (t-t0)/max(1,t1-t0)*890, 225-(v-lo)/(hi-lo)*165) for t,v in pts]
     body = '<path d="M65 55 V225 H960" fill="none" stroke="#aaa"/>'
-    body += '<polyline points="%s" fill="none" stroke="#73bdff" stroke-width="2"/>' % ' '.join('%.1f,%.1f'%p for p in coords)
     body += ''.join('<circle cx="%.1f" cy="%.1f" r="2" fill="#73bdff"/>' % p for p in coords)
     body += '<text x="5" y="65" fill="#ccc">%.1f</text><text x="5" y="225" fill="#ccc">%.1f</text>' % (hi,lo)
     body += '<text x="65" y="255" fill="#ccc">0 seconds</text><text x="830" y="255" fill="#ccc">%.1f seconds</text>' % (t1-t0)
@@ -68,6 +68,6 @@ def neighbor_plot(roams):
 def dwell_plot(samples, ap_names=None):
     totals={}
     for a,b in zip(samples,samples[1:]):
-        if a.get('bssid') and a.get('bssid')==b.get('bssid'):
+        if state(a)==state(b)=='connected' and a.get('bssid')==b.get('bssid') and a.get('ssid')==b.get('ssid') and a.get('interface')==b.get('interface'):
             totals[a['bssid']]=totals.get(a['bssid'],0)+b['ts_epoch']-a['ts_epoch']
     return _bars('Observed AP dwell (seconds)', [((ap_names or {}).get(k,k),v) for k,v in totals.items()])
