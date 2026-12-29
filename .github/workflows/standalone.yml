@@ -1,0 +1,76 @@
+name: Standalone native builds
+
+on:
+  push:
+    branches: [v2-standalone]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'desktop.py'
+      - 'roamscope/**'
+      - 'RoamScopeHelper/**'
+      - 'scripts/**'
+      - 'tests/**'
+      - '.github/workflows/standalone.yml'
+      - 'requirements*.txt'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-2025
+            target: Windows-x64
+          - os: macos-15
+            target: macOS-arm64
+          - os: macos-15-intel
+            target: macOS-x86_64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+          cache-dependency-path: |
+            requirements.txt
+            requirements-build.txt
+      - name: Install build dependencies
+        run: python -m pip install -r requirements-build.txt
+      - name: Regression tests
+        run: python -m unittest discover -s tests -v
+      - name: Native build, signature and packaged smoke
+        run: python scripts/build_standalone.py ${{ matrix.target }}
+      - name: Upload build artifacts (not a public release)
+        uses: actions/upload-artifact@v4
+        with:
+          name: RoamScope-${{ matrix.target }}
+          path: |
+            release/*.zip
+            release/*.sha256
+          if-no-files-found: error
+
+  checksums:
+    needs: build
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: RoamScope-*
+          path: packages
+          merge-multiple: true
+      - name: Verify and combine SHA-256 checksums
+        working-directory: packages
+        run: |
+          sha256sum -c RoamScope-*.zip.sha256
+          cat RoamScope-*.zip.sha256 | sort > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: RoamScope-SHA256SUMS
+          path: packages/SHA256SUMS.txt
